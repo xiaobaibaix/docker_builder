@@ -1,0 +1,149 @@
+# 使用ROS2基础镜像
+FROM althack/ros2:jazzy-base-2025-10-03 AS builder-tools
+
+USER root
+WORKDIR /
+
+ARG APT_TSINGHUA=mirrors.tuna.tsinghua.edu.cn/ubuntu-ports
+ARG APT_ALIYUN=mirrors.aliyun.com/ubuntu-ports
+ARG ROS_APT_MIRROR=mirrors.aliyun.com/ros2/ubuntu
+ARG APT_MIRROR=${APT_ALIYUN}
+
+# 更换镜像源
+RUN sed -i "s|http://archive.ubuntu.com/ubuntu|http://${APT_MIRROR}|g" /etc/apt/sources.list.d/ubuntu.sources && \
+    sed -i "s|http://ports.ubuntu.com/ubuntu-ports|http://${APT_MIRROR}|g" /etc/apt/sources.list.d/ubuntu.sources && \
+    sed -i "s|http://security.ubuntu.com/ubuntu|http://${APT_MIRROR}|g" /etc/apt/sources.list.d/ubuntu.sources
+
+# 处理 ros2.sources 文件
+RUN if [ -f /etc/apt/sources.list.d/ros2.sources ]; then \
+        sed -i "s|https://packages.ros.org/ros2/ubuntu|https://${ROS_APT_MIRROR}|g" /etc/apt/sources.list.d/ros2.sources; \
+    fi && \
+    # 处理 ros2.list 文件
+    if [ -f /etc/apt/sources.list.d/ros2.list ]; then \
+        sed -i "s|https://packages.ros.org/ros2/ubuntu|https://${ROS_APT_MIRROR}|g" /etc/apt/sources.list.d/ros2.list; \
+    fi && \
+    # 验证 ROS 2 源配置是否存在
+    if [ ! -f /etc/apt/sources.list.d/ros2.sources ] && [ ! -f /etc/apt/sources.list.d/ros2.list ]; then \
+        echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ros2-archive-keyring.gpg] https://${ROS_APT_MIRROR} $(lsb_release -cs) main" | tee /etc/apt/sources.list.d/ros2.list > /dev/null; \
+    fi
+
+# 设置APT参数
+RUN echo 'Acquire::Retries "3";' > /etc/apt/apt.conf.d/80-retries && \
+    echo 'Acquire::http::Timeout "120";' >> /etc/apt/apt.conf.d/80-retries && \
+    echo 'Acquire::https::Timeout "120";' >> /etc/apt/apt.conf.d/80-retries
+
+# 1. 安装开发工具和依赖库
+# 基础工具
+RUN apt-get update && apt-get install -y \
+    nano \
+    git \
+    cmake \
+    python3-pip \
+    python3-colcon-common-extensions \
+    python3-vcstool \
+    python3-serial \
+    libqt5gui5 \
+    libqt5core5a \
+    libqt5widgets5 \
+    libqt5opengl5 \
+    x11-apps \
+    xauth \
+    xvfb \
+    libserial-dev \
+    udev \
+    libraspberrypi-dev \
+    libasio-dev \
+    tmux \
+    net-tools \
+    iputils-ping \
+    && rm -rf /var/lib/apt/lists/* \
+    && rosdep init || true
+
+# 设置用户密码
+RUN echo "root:1" | chpasswd
+RUN echo "ubuntu:1" | chpasswd
+
+FROM builder-tools AS builder-ros2-dev
+
+# 2. 安装ROS2包 - 验证包名是否存在
+# 基础包
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ros-${ROS_DISTRO}-example-interfaces \
+    ros-${ROS_DISTRO}-common-interfaces \
+    ros-${ROS_DISTRO}-robot-state-publisher \
+    ros-${ROS_DISTRO}-joint-state-publisher \
+    ros-${ROS_DISTRO}-rviz2 \
+    ros-${ROS_DISTRO}-ros2-control \
+    ros-${ROS_DISTRO}-ros2-controllers \
+    ros-${ROS_DISTRO}-hardware-interface \
+    ros-${ROS_DISTRO}-velocity-controllers \
+    ros-${ROS_DISTRO}-effort-controllers \
+    ros-${ROS_DISTRO}-position-controllers \
+    ros-${ROS_DISTRO}-navigation2 \
+    ros-${ROS_DISTRO}-nav2-bringup \
+    ros-${ROS_DISTRO}-slam-toolbox \
+    ros-${ROS_DISTRO}-cartographer \
+    ros-${ROS_DISTRO}-cartographer-ros \
+    ros-${ROS_DISTRO}-rqt \
+    ros-${ROS_DISTRO}-rqt-common-plugins \
+    ros-${ROS_DISTRO}-rqt-tf-tree \
+    ros-${ROS_DISTRO}-rosbridge-suite \
+    ros-${ROS_DISTRO}-serial-driver \
+    ros-${ROS_DISTRO}-asio-cmake-module \
+    ros-${ROS_DISTRO}-io-context \
+    ros-${ROS_DISTRO}-joint-state-publisher-gui \
+    ros-${ROS_DISTRO}-rmw-cyclonedds-cpp \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM builder-ros2-dev AS builder-workspace
+
+USER ubuntu
+
+# 创建工作空间目录
+RUN mkdir -p \
+    /home/ubuntu/workspace/third_party \
+    /home/ubuntu/workspace/ros2_ws
+
+# 构建YDLidar-SDK
+COPY --chown=ubuntu:ubuntu ./docker/lib/YDLidar-SDK /home/ubuntu/workspace/third_party/YDLidar-SDK
+WORKDIR /home/ubuntu/workspace/third_party/YDLidar-SDK
+RUN mkdir build && \
+    cd build && \
+    cmake .. && \
+    make
+USER root 
+WORKDIR /home/ubuntu/workspace/third_party/YDLidar-SDK/build
+RUN make install
+USER ubuntu 
+
+# 构建QXLidar-SDK
+COPY --chown=ubuntu:ubuntu ./docker/lib/QXLidar-SDK_V3.0 /home/ubuntu/workspace/third_party/QXLidar-SDK_V3.0
+WORKDIR /home/ubuntu/workspace/third_party/QXLidar-SDK_V3.0
+RUN mkdir build && \
+    cd build && \
+    cmake .. && \
+    make
+USER root     
+RUN ln -sf /home/ubuntu/workspace/third_party/QXLidar-SDK_V3.0/include/* /usr/local/include/ && \
+    ln -sf /home/ubuntu/workspace/third_party/QXLidar-SDK_V3.0/bin/lib/*.a /usr/local/lib/ && \
+    ln -sf /home/ubuntu/workspace/third_party/QXLidar-SDK_V3.0/src/base/*.h /usr/local/include/
+USER ubuntu 
+
+RUN mkdir -p /home/ubuntu/workspace/ros2_ws/raspberry_explainer_robot
+
+# 配置bashrc
+RUN echo "source /opt/ros/$ROS_DISTRO/setup.bash" >> /home/ubuntu/.bashrc && \
+    echo "source /home/ubuntu/workspace/ros2_ws/raspberry_explainer_robot/install/setup.bash" >> /home/ubuntu/.bashrc && \
+    echo "export ROS_DOMAIN_ID=0" >> /home/ubuntu/.bashrc && \
+    echo "export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp" >> /home/ubuntu/.bashrc && \
+    echo "export QT_X11_NO_MITSHM=1" >> /home/ubuntu/.bashrc && \
+    echo "export DISPLAY=:0" >> /home/ubuntu/.bashrc
+
+COPY --chown=ubuntu:ubuntu ./ros_entrypoint_dev.sh /ros_entrypoint.sh
+
+USER root
+WORKDIR /
+
+# 设置入口点和默认命令
+ENTRYPOINT ["/ros_entrypoint.sh"]
+CMD ["bash"]

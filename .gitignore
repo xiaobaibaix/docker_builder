@@ -1,0 +1,7 @@
+# === ROS2/colcon 特定 ===
+build/
+install/
+log/
+
+# === 核心转储和内存转储 ===
+core.*

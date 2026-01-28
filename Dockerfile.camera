@@ -1,0 +1,74 @@
+# 使用ROS2基础镜像
+FROM althack/ros2:humble-base-2025-09-21 AS builder-tools
+
+ARG APT_TSINGHUA=mirrors.tuna.tsinghua.edu.cn
+ARG APT_ALIYUN=mirrors.aliyun.com
+
+ARG APT_MIRROR=${APT_ALIYUN}
+
+# 更换镜像源
+RUN sed -i "s|ports.ubuntu.com|${APT_MIRROR}|g" /etc/apt/sources.list && \
+    sed -i "s|archive.ubuntu.com|${APT_MIRROR}|g" /etc/apt/sources.list && \
+    sed -i "s|security.ubuntu.com|${APT_MIRROR}|g" /etc/apt/sources.list
+
+# 设置APT参数
+RUN echo 'Acquire::Retries "3";' > /etc/apt/apt.conf.d/80-retries && \
+    echo 'Acquire::http::Timeout "120";' >> /etc/apt/apt.conf.d/80-retries && \
+    echo 'Acquire::https::Timeout "120";' >> /etc/apt/apt.conf.d/80-retries
+
+# 1. 安装开发工具和依赖库
+# 基础工具
+RUN apt-get update && apt-get install -y \
+    git \
+    cmake \
+    make \
+    gcc \
+    g++ \
+    pkg-config \
+    python3-colcon-common-extensions \
+    && rm -rf /var/lib/apt/lists/*
+    
+FROM builder-tools AS builder-ros2-dev
+
+# 2. 安装ROS2包 - 验证包名是否存在
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgflags-dev \
+    nlohmann-json3-dev \
+    libgoogle-glog-dev \
+    libusb-1.0-0-dev \
+    libeigen3-dev \
+    ros-${ROS_DISTRO}-image-geometry \
+    ros-${ROS_DISTRO}-camera-info-manager\
+    ros-${ROS_DISTRO}-image-transport \
+    ros-${ROS_DISTRO}-image-publisher \
+    ros-${ROS_DISTRO}-rmw-cyclonedds-cpp \
+    && rm -rf /var/lib/apt/lists/*
+
+
+FROM builder-ros2-dev AS builder-workspace
+
+RUN mkdir -p \
+    /third_party \
+    /workspace/ros2_ws
+
+COPY --chown=root:root ./docker/lib/libuvc /third_party/libuvc
+WORKDIR /third_party/libuvc
+RUN mkdir build && \
+    cd build && \
+    cmake .. && \
+    make -j4
+WORKDIR /third_party/libuvc/build
+RUN make install && \
+    ldconfig
+
+COPY --chown=ubuntu:ubuntu ./ros_entrypoint_humble.sh /ros_entrypoint_humble.sh
+
+RUN echo "source /opt/ros/$ROS_DISTRO/setup.bash" >> /root/.bashrc && \
+    echo "source /workspace/ros2_ws/install/setup.bash" >> /root/.bashrc && \
+    echo "export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp" >> /root/.bashrc && \
+    echo "export ROS_DOMAIN_ID=0" >> /root/.bashrc
+
+WORKDIR /workspace/ros2_ws
+# 设置入口点和默认命令
+ENTRYPOINT ["/ros_entrypoint_humble.sh"]
+CMD ["bash"]

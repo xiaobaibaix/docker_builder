@@ -1,0 +1,3 @@
+uint8 from_idx
+robot_msgs/ArmState arm
+float64 play_percent

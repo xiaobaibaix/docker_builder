@@ -1,0 +1,60 @@
+poses:
+  # index 0
+  - start_time: 0
+    pose:
+      header:
+        frame_id: "map"
+      pose:
+        position: {x: 5.5, y: 0.0, z: 0.0}
+        orientation: {x: 0.0, y: 0.0, z: 0.0, w: 1.0}
+  # index 1
+  - start_time: 10
+    pose:
+      header:
+        frame_id: "map"
+      pose:
+        position: {x: 0.0, y: 0.0, z: 0.0}
+        orientation: {x: 0.0, y: 0.0, z: 0.0, w: 1.0}
+map:
+  arms:
+    # index 0
+    - from_idex: 0
+      arm:
+        arm_id: 0
+        play_id: 2
+      play_percent: 0.0
+    - from_idex: 0
+      arm:
+        arm_id: 1
+        play_id: 2
+      play_percent: 0.0
+    # index 1
+    - from_idex: 1
+      arm:
+        arm_id: 1
+        play_id: 3
+      play_percent: 0.5
+      
+  voices:
+    # index 0
+    - from_idex: 0
+      voice:
+        play_id: 2
+        durition: 3.0
+      play_percent: 0.0
+    - from_idex: 0
+      voice:
+        play_id: 1
+        durition: 2.0
+      play_percent: 1.0
+    # index 1
+    - from_idex: 1
+      voice:
+        play_id: 3
+        durition: 2.0
+      play_percent: 0.5
+    - from_idex: 1
+      voice:
+        play_id: 3
+        durition: 2.0
+      play_percent: 1.0
